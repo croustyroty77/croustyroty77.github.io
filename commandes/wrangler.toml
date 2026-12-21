@@ -9,7 +9,7 @@ OPEN_ORDERS = "false"
 [[d1_databases]]
 binding = "DB"
 database_name = "crousty-roty-commandes"
-database_id = "REMPLACER_PAR_ID_D1"
+database_id = "ac190652-94f3-4bb8-8478-05178904bbc5"
 
 [triggers]
 crons = ["15 3 * * *"]
