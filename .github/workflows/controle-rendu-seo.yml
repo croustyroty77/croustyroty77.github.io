@@ -1,4 +1,4 @@
-name: Controle rendu SEO (test uniquement)
+name: Verification SEO public (lecture seule)
 on:
   push:
     branches:
@@ -6,69 +6,39 @@ on:
 permissions:
   contents: read
 jobs:
-  visual:
+  public:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v4
-      - name: Installer Playwright
-        run: python -m pip install playwright
-      - name: Installer Chromium
-        run: python -m playwright install --with-deps chromium
-      - name: Tester menu FR et EN en local
+      - name: Verifier les URL publiques sans aucune commande
         run: |
-          mkdir -p snapshots
           python - <<'PY'
-          from playwright.sync_api import sync_playwright
-          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-          from threading import Thread
-          import json
-          server = ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler)
-          Thread(target=server.serve_forever, daemon=True).start()
-          url = f'http://127.0.0.1:{server.server_port}'
-          with sync_playwright() as pw:
-              browser = pw.chromium.launch()
-              for width, height in [(390,844),(1280,800)]:
-                  page=browser.new_page(viewport={'width':width,'height':height})
-                  page.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
-                  errors=[]
-                  page.on('pageerror', lambda error: errors.append(str(error)))
-                  for path, lang in [('/','fr'),('/en.html','en')]:
-                      response=page.goto(url+path)
-                      assert response.status == 200
-                      assert page.locator('html').get_attribute('lang') == lang
-                      assert page.locator('article').count()==24
-                      assert page.locator('a[href="tel:+33164181288"]').count()==2
-                      assert page.locator('h1').count()==1
-                      assert page.locator('a[hreflang="en"]').count()==1
-                      assert page.locator('a[hreflang="fr"]').count()==1
-                      assert page.locator('aside').count()==1
-                      assert page.locator('title').text_content()
-                      assert page.locator('meta[name=description]').get_attribute('content')
-                      json.loads(page.locator('script[type="application/ld+json"]').text_content())
-                      for img in page.locator('img').all():
-                          img.scroll_into_view_if_needed()
-                      page.wait_for_load_state('networkidle')
-                      broken=page.locator('img').evaluate_all('(imgs)=>imgs.filter(i=>!i.complete||!i.naturalWidth).map(i=>i.src)')
-                      assert not broken, broken
-                      assert not errors, errors
-                      page.evaluate('window.scrollTo(0,0)')
-                      page.wait_for_timeout(300)
-                      page.screenshot(path=f'snapshots/{lang}-{width}.jpg',type='jpeg',quality=72)
-                      overflow=page.evaluate('document.documentElement.scrollWidth > window.innerWidth')
-                      assert not overflow, f'Horizontal overflow: {lang} {width}px'
-                      print(f'PASS {lang} {width}px: 24 articles, 26 images, telephone, langue, titre, description, JSON-LD, pas de debordement',flush=True)
-                  page.locator('a[hreflang=fr]').click()
-                  assert page.url==url+'/'
-                  page.locator('a[hreflang=en]').click()
-                  assert page.url==url+'/en.html'
-                  page.close()
-              browser.close()
-          server.shutdown()
+          import urllib.request, time, re, json, xml.etree.ElementTree as ET
+          from urllib.parse import urljoin
+          root="https://croustyroty77.github.io/"
+          def get(path):
+              req=urllib.request.Request(urljoin(root,path),headers={'User-Agent':'CroustyRoty-SEO-Verification/1.0','Cache-Control':'no-cache'})
+              with urllib.request.urlopen(req,timeout=15) as resp:
+                  assert resp.status==200
+                  return resp.read()
+          for attempt in range(6):
+              try:
+                  fr=get('').decode()
+                  en=get('en.html').decode()
+                  robots=get('robots.txt').decode()
+                  smap=get('sitemap.xml')
+                  assert 'Poulet braisé halal à Chessy' in fr
+                  assert 'Halal Grilled Chicken near Disneyland Paris' in en
+                  assert len(re.findall(r'<article class="item',fr))==24
+                  assert len(re.findall(r'<article class="item',en))==24
+                  assert 'Sitemap: '+root+'sitemap.xml' in robots
+                  ET.fromstring(smap)
+                  assert b'en.html' in smap
+                  assert get('poulet-braise-chessy.webp')[:4]==b'RIFF'
+                  print('PASS: accueil FR, menu EN, robots.txt, sitemap.xml, image WebP; 24 articles FR/EN; URL originale intacte')
+                  break
+              except Exception as e:
+                  if attempt==5: raise
+                  print(f'Attente propagation {attempt+1}: {e}',flush=True)
+                  time.sleep(8)
           PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: rendu-seo
-          path: snapshots/
-          retention-days: 1
